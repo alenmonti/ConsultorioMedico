@@ -198,7 +198,8 @@ class PortalTurnosController extends Controller
             ->first();
 
         try {
-            $turno = DB::transaction(function () use ($medico, $data, $consulta, $notas) {
+            $paciente = null;
+            $turno = DB::transaction(function () use ($medico, $data, $consulta, $notas, &$paciente) {
                 // Remove any cancelled turno that occupies this slot
                 Turno::withoutGlobalScopes()
                     ->where('medico_id', $medico->id)
@@ -222,7 +223,12 @@ class PortalTurnosController extends Controller
                 ]);
             });
 
-            $medico->notify(new TurnoSolicitadoNotification($turno));
+            $medico->notify(new TurnoSolicitadoNotification(
+                turno: $turno,
+                datosWeb: $data,
+                pacienteNuevo: $paciente->wasRecentlyCreated,
+                camposCompletados: array_keys(array_diff_key($paciente->getChanges(), array_flip(['updated_at', 'created_at']))),
+            ));
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'UNIQUE constraint failed') || $e->getCode() === '23000') {
                 return response()->json([

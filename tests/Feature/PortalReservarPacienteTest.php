@@ -147,6 +147,44 @@ class PortalReservarPacienteTest extends TestCase
         $this->assertSame(0, Paciente::withoutGlobalScopes()->where('dni', '40111222')->count());
     }
 
+    public function test_notificacion_incluye_datos_web_y_paciente_nuevo(): void
+    {
+        $this->reservar(['obra_social' => 'ioma', 'afiliado' => 'AF-1'])->assertOk();
+
+        $data = $this->medico->notifications()->latest()->firstOrFail()->data;
+
+        $this->assertStringContainsString('García, María', $data['body']);
+        $this->assertStringContainsString('DNI: 30111222', $data['body']);
+        $this->assertStringContainsString('Obra social: IOMA (afiliado AF-1)', $data['body']);
+        $this->assertStringContainsString('WhatsApp: 1123456789', $data['body']);
+        $this->assertStringContainsString('Paciente nuevo', $data['body']);
+        $this->assertStringContainsString('recordatorios?activeTab=sin_informar', $data['actions'][0]['url']);
+    }
+
+    public function test_notificacion_indica_paciente_existente_campos_completados_y_nombre_distinto(): void
+    {
+        Paciente::withoutGlobalScopes()->create([
+            'nombre' => 'Otra', 'apellido' => 'Persona', 'dni' => '30111222', 'obra_social' => 'osde', 'medico_id' => $this->medico->id,
+        ]);
+
+        $this->reservar()->assertOk();
+
+        $body = $this->medico->notifications()->latest()->firstOrFail()->data['body'];
+
+        $this->assertStringContainsString('Paciente existente', $body);
+        $this->assertStringContainsString('Se completó: teléfono.', $body);
+        $this->assertStringContainsString('figura como <strong>Persona, Otra</strong>', $body);
+    }
+
+    public function test_notificacion_escapa_datos_del_paciente(): void
+    {
+        $this->reservar(['nombre' => '<script>x</script>'])->assertOk();
+
+        $body = $this->medico->notifications()->latest()->firstOrFail()->data['body'];
+
+        $this->assertStringNotContainsString('<script>', $body);
+    }
+
     private function reservar(array $overrides = [])
     {
         return $this->postJson('/portal-turnos/reservar', array_merge([
