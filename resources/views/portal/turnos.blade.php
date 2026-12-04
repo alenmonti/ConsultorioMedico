@@ -397,6 +397,11 @@
         }
         .form-input:focus { border-color: var(--verde); }
         .form-input::placeholder { color: #b0a89e; }
+        select.form-input { appearance: none; -webkit-appearance: none; cursor: pointer;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23857b70' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 14px center; padding-right: 36px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        @media (max-width: 420px) { .form-row { grid-template-columns: 1fr; gap: 0; } }
 
         /* ── Info box ── */
         .info-box {
@@ -714,10 +719,42 @@
                         <!-- filled dynamically -->
                     </div>
 
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="input-nombre">Nombre</label>
+                            <input class="form-input" id="input-nombre" type="text" placeholder="Ej: María" autocomplete="given-name">
+                            <div class="error-msg hidden" id="err-nombre">Ingresá tu nombre.</div>
+                        </div>
+                        <div class="form-group">
+                            <label for="input-apellido">Apellido</label>
+                            <input class="form-input" id="input-apellido" type="text" placeholder="Ej: García" autocomplete="family-name">
+                            <div class="error-msg hidden" id="err-apellido">Ingresá tu apellido.</div>
+                        </div>
+                    </div>
                     <div class="form-group">
-                        <label for="input-nombre">Nombre y apellido</label>
-                        <input class="form-input" id="input-nombre" type="text" placeholder="Ej: María García" autocomplete="name">
-                        <div class="error-msg hidden" id="err-nombre">Ingresá tu nombre completo.</div>
+                        <label for="input-dni">DNI</label>
+                        <input class="form-input" id="input-dni" type="text" inputmode="numeric" placeholder="Sin puntos. Ej: 30123456" autocomplete="off">
+                        <div class="error-msg hidden" id="err-dni">Ingresá tu DNI sin puntos (7 u 8 números).</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="input-obra-social">Obra social</label>
+                        <select class="form-input" id="input-obra-social">
+                            <option value="">Elegí una opción</option>
+                            @foreach ($obrasSociales as $clave => $etiqueta)
+                                <option value="{{ $clave }}">{{ $etiqueta }}</option>
+                            @endforeach
+                            <option value="__otra">Otra</option>
+                        </select>
+                        <div class="error-msg hidden" id="err-obra-social">Elegí tu obra social.</div>
+                    </div>
+                    <div class="form-group hidden" id="group-obra-social-otra">
+                        <label for="input-obra-social-otra">¿Cuál?</label>
+                        <input class="form-input" id="input-obra-social-otra" type="text" placeholder="Nombre de la obra social o prepaga">
+                        <div class="error-msg hidden" id="err-obra-social-otra">Ingresá el nombre de tu obra social.</div>
+                    </div>
+                    <div class="form-group hidden" id="group-afiliado">
+                        <label for="input-afiliado">Nro. de afiliado <span style="font-weight:400;color:#857b70;">(opcional)</span></label>
+                        <input class="form-input" id="input-afiliado" type="text" placeholder="Número de credencial" autocomplete="off">
                     </div>
                     <div class="form-group">
                         <label for="input-wsp">WhatsApp</label>
@@ -852,7 +889,7 @@
         const titles = [
             { tag: 'Portal Pacientes', title: 'Reservá<br>tu turno.', sub: 'Elegí especialista, día y horario. Después te contactamos por WhatsApp en 24–48 hs hábiles para confirmar y coordinar la seña.' },
             { tag: 'Portal Pacientes', title: 'Elegí día<br><span class="brand">y horario.</span>', sub: 'Seleccioná el día y el horario que más te convenga.' },
-            { tag: 'Casi listo.', title: 'Tus<br><span class="brand">datos.</span>', sub: 'Dejanos tu nombre y WhatsApp. La reserva queda registrada y te confirmamos a la brevedad.' },
+            { tag: 'Casi listo.', title: 'Tus<br><span class="brand">datos.</span>', sub: 'Dejanos tus datos y tu WhatsApp. La reserva queda registrada y te confirmamos a la brevedad.' },
         ];
         const t = titles[Math.min(S.step - 1, 2)];
         if (t) {
@@ -1174,15 +1211,32 @@
         }
     }
 
+    // ── Obra social: mostrar "¿Cuál?" si eligió Otra, y nro de afiliado si no es Particular ──
+    function actualizarCamposObraSocial() {
+        const v = $id('input-obra-social').value;
+        $id('group-obra-social-otra').classList.toggle('hidden', v !== '__otra');
+        $id('group-afiliado').classList.toggle('hidden', !v || v === 'particular');
+    }
+
     // ── Submit ──
     async function submitReserva() {
         const nombre = $id('input-nombre').value.trim();
+        const apellido = $id('input-apellido').value.trim();
+        const dni = $id('input-dni').value.replace(/\D/g, '');
+        const osSel = $id('input-obra-social').value;
+        const osOtra = $id('input-obra-social-otra').value.trim();
+        const obraSocial = osSel === '__otra' ? osOtra : osSel;
+        const afiliado = osSel && osSel !== 'particular' ? $id('input-afiliado').value.trim() : '';
         const wsp = $id('input-wsp').value.trim();
         let valid = true;
 
-        hide('err-nombre'); hide('err-wsp');
+        ['err-nombre', 'err-apellido', 'err-dni', 'err-obra-social', 'err-obra-social-otra', 'err-wsp'].forEach(hide);
 
         if (!nombre) { show('err-nombre'); valid = false; }
+        if (!apellido) { show('err-apellido'); valid = false; }
+        if (!/^\d{7,8}$/.test(dni)) { show('err-dni'); valid = false; }
+        if (!osSel) { show('err-obra-social'); valid = false; }
+        else if (osSel === '__otra' && !osOtra) { show('err-obra-social-otra'); valid = false; }
         if (!/^\d{10,11}$/.test(wsp)) { show('err-wsp'); valid = false; }
         if (!valid) return;
 
@@ -1199,6 +1253,10 @@
                     fecha: S.fechaSeleccionada,
                     hora: S.horaSeleccionada,
                     nombre,
+                    apellido,
+                    dni,
+                    obra_social: obraSocial,
+                    afiliado: afiliado || null,
                     whatsapp: wsp,
                 }),
             });
@@ -1249,6 +1307,8 @@
 
     // ── Event listeners ──
     function bindEvents() {
+        $id('input-obra-social').addEventListener('change', actualizarCamposObraSocial);
+
         ['mobile-main-btn', 'pc-main-btn'].forEach(id => {
             const btn = $id(id);
             if (btn) btn.addEventListener('click', handleMainAction);
@@ -1294,8 +1354,9 @@
         S.horaSeleccionada = null;
         S.nombre = '';
         S.whatsapp = '';
-        $id('input-nombre').value = '';
-        $id('input-wsp').value = '';
+        ['input-nombre', 'input-apellido', 'input-dni', 'input-obra-social', 'input-obra-social-otra', 'input-afiliado', 'input-wsp']
+            .forEach(id => { $id(id).value = ''; });
+        actualizarCamposObraSocial();
         document.querySelectorAll('.medico-card').forEach(c => c.classList.remove('selected'));
         renderUI();
     }
