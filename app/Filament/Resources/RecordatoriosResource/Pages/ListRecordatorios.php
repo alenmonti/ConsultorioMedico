@@ -355,7 +355,40 @@ class ListRecordatorios extends ListRecords
                         $this->js("window.open(" . json_encode($url) . ", '_blank')");
                     }),
 
-                // Tab 3: enviar recordatorio con links de confirmación/cancelación
+                // Tab 3: recordatorio informativo una semana antes (sin links)
+                TableAction::make('enviar_recordatorio_semana')
+                    ->tooltip('Enviar recordatorio de una semana')
+                    ->icon('heroicon-o-calendar')
+                    ->iconButton()
+                    ->color('warning')
+                    ->visible(fn (Turno $record) => $this->activeTab === 'recordatorio_semana' && $record->paciente_id !== null)
+                    ->requiresConfirmation()
+                    ->modalHeading('Enviar recordatorio de una semana')
+                    ->modalDescription(fn (Turno $record) => "Se enviará un recordatorio informativo a {$record->paciente->nombre} {$record->paciente->apellido} y se marcará como enviado.")
+                    ->modalSubmitActionLabel('Marcar como enviado y abrir WhatsApp')
+                    ->action(function (Turno $record) {
+                        $record->update(['recordatorio_semana_enviado_at' => now()]);
+
+                        $paciente = $record->paciente;
+                        $medicoNombre = static::medicoNombreCompleto($record->medico);
+                        $fecha = Carbon::parse($record->fecha)->format('d/m/Y');
+
+                        $mensaje = rawurlencode(
+                            "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+                            "Le recordamos que la próxima semana tiene un turno con la *{$medicoNombre}*.\n\n" .
+                            "*{$fecha} a las {$record->hora} hs*\n" .
+                            "*" . self::DIRECCION_CONSULTORIO . "*\n\n" .
+                            "Unos días antes del turno le enviaremos un mensaje para que confirme su asistencia.\n" .
+                            "Si por algún motivo no puede asistir, le pedimos que nos lo informe con anticipación por este chat.\n\n" .
+                            self::FIRMA_CONSULTORIO
+                        );
+
+                        $url = "https://api.whatsapp.com/send?phone=549{$paciente->telefono}&text={$mensaje}";
+
+                        $this->js("window.open(" . json_encode($url) . ", '_blank')");
+                    }),
+
+                // Tab 4: enviar recordatorio con links de confirmación/cancelación
                 TableAction::make('enviar_recordatorio')
                     ->tooltip('Enviar recordatorio')
                     ->icon('heroicon-o-bell-alert')
@@ -530,6 +563,11 @@ class ListRecordatorios extends ListRecords
                     ->whereDate('fecha', '>=', today())
                 ),
 
+            'recordatorio_semana' => Tab::make('Recordatorio 1 semana')
+                ->icon('heroicon-o-calendar')
+                ->badge(static::queryRecordatorioSemana(Turno::query())->count())
+                ->modifyQueryUsing(fn ($query) => static::queryRecordatorioSemana($query)),
+
             'recordatorio' => Tab::make('Recordatorio pendiente')
                 ->icon('heroicon-o-bell-alert')
                 ->badge(
@@ -553,6 +591,23 @@ class ListRecordatorios extends ListRecords
                     })
                 ),
         ];
+    }
+
+    /**
+     * Turnos que entran en la ventana de la próxima semana (hasta 7 días corridos),
+     * excluyendo los que ya caen en la ventana del recordatorio de 2 días hábiles:
+     * esos reciben directamente el recordatorio con links de confirmación.
+     */
+    public static function queryRecordatorioSemana(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        $ultimoDiaVentana48hs = last(static::nextBusinessDays(2));
+
+        return $query
+            ->whereNull('recordatorio_semana_enviado_at')
+            ->whereNull('recordatorio_enviado_at')
+            ->whereIn('estado', [EstadosTurno::Pendiente->value])
+            ->whereDate('fecha', '>', $ultimoDiaVentana48hs)
+            ->whereDate('fecha', '<=', today()->addDays(7));
     }
 
     public static function nextBusinessDays(int $count): array
