@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\DelMedicoDelPaciente;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -36,6 +37,12 @@ class HistoriaClinica extends Model
     protected $casts = [
         'imagenes' => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        // Cada médico ve solo las historias de sus pacientes.
+        static::addGlobalScope(DelMedicoDelPaciente::class);
+    }
 
     public function paciente()
     {

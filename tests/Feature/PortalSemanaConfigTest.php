@@ -134,7 +134,7 @@ class PortalSemanaConfigTest extends TestCase
     {
         $user = User::factory()->make(['rol' => Roles::Medico]);
         $user->saveQuietly();
-        $user->forceFill(['medico_id' => $user->id])->saveQuietly();
+        $user->forceFill(['medico_id' => $user->id, 'portal_turnos_activo' => true])->saveQuietly();
         return $user->fresh();
     }
 
