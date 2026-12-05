@@ -96,7 +96,10 @@ class PortalReservarCanceladoTest extends TestCase
             'medico_id' => $this->medico->id,
             'fecha'     => '2024-06-10',
             'hora'      => '09:00',
-            'nombre'    => 'Juan Pérez',
+            'nombre'      => 'Juan',
+            'apellido'    => 'Pérez',
+            'dni'         => '30111222',
+            'obra_social' => 'particular',
             'whatsapp'  => '1123456789',
         ])->assertOk();
 
@@ -118,7 +121,10 @@ class PortalReservarCanceladoTest extends TestCase
             'medico_id' => $this->medico->id,
             'fecha'     => '2024-06-10',
             'hora'      => '09:00',
-            'nombre'    => 'Ana López',
+            'nombre'      => 'Ana',
+            'apellido'    => 'López',
+            'dni'         => '30111222',
+            'obra_social' => 'particular',
             'whatsapp'  => '1187654321',
         ])->assertOk();
 
@@ -148,7 +154,10 @@ class PortalReservarCanceladoTest extends TestCase
             'medico_id' => $this->medico->id,
             'fecha'     => '2024-06-10',
             'hora'      => '09:00',
-            'nombre'    => 'Carlos Ruiz',
+            'nombre'      => 'Carlos',
+            'apellido'    => 'Ruiz',
+            'dni'         => '30111222',
+            'obra_social' => 'particular',
             'whatsapp'  => '1112345678',
         ])->assertOk();
 

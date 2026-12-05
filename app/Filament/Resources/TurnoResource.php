@@ -133,6 +133,8 @@ class TurnoResource extends Resource
                 ->afterStateHydrated(fn ($component, $record) => $component->state($record?->senia_informada_at?->toDateTimeString())),
             Hidden::make('senia_pagada_at')
                 ->afterStateHydrated(fn ($component, $record) => $component->state($record?->senia_pagada_at?->toDateTimeString())),
+            Hidden::make('recordatorio_semana_enviado_at')
+                ->afterStateHydrated(fn ($component, $record) => $component->state($record?->recordatorio_semana_enviado_at?->toDateTimeString())),
             Hidden::make('recordatorio_enviado_at')
                 ->afterStateHydrated(fn ($component, $record) => $component->state($record?->recordatorio_enviado_at?->toDateTimeString())),
             Grid::make(4)
@@ -159,6 +161,13 @@ class TurnoResource extends Resource
                         ->live()
                         ->hint(fn (Get $get) => $get('aviso_asignacion_enviado_at') ? Carbon::parse($get('aviso_asignacion_enviado_at'))->format('d/m/Y H:i') : null)
                         ->afterStateUpdated(fn ($state, Set $set) => $set('aviso_asignacion_enviado_at', $state ? now()->toDateTimeString() : null)),
+                    Forms\Components\Toggle::make('_recordatorio_semana_enviado')
+                        ->label('Recordatorio 1 semana')
+                        ->dehydrated(false)
+                        ->afterStateHydrated(fn ($component, $record) => $component->state($record?->recordatorio_semana_enviado_at !== null))
+                        ->live()
+                        ->hint(fn (Get $get) => $get('recordatorio_semana_enviado_at') ? Carbon::parse($get('recordatorio_semana_enviado_at'))->format('d/m/Y H:i') : null)
+                        ->afterStateUpdated(fn ($state, Set $set) => $set('recordatorio_semana_enviado_at', $state ? now()->toDateTimeString() : null)),
                     Forms\Components\Toggle::make('_recordatorio_enviado')
                         ->label('Recordatorio enviado')
                         ->dehydrated(false)

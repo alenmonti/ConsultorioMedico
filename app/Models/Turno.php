@@ -28,6 +28,7 @@ class Turno extends Model
         'aviso_asignacion_enviado_at',
         'senia_informada_at',
         'senia_pagada_at',
+        'recordatorio_semana_enviado_at',
         'recordatorio_enviado_at',
         'turno_token',
     ];
@@ -41,6 +42,7 @@ class Turno extends Model
             'aviso_asignacion_enviado_at' => 'datetime',
             'senia_informada_at' => 'datetime',
             'senia_pagada_at' => 'datetime',
+            'recordatorio_semana_enviado_at' => 'datetime',
             'recordatorio_enviado_at' => 'datetime',
         ];
     }

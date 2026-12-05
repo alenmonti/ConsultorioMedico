@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Portal;
 use App\Enums\EstadosTurno;
 use App\Enums\TipoTurno;
 use App\Http\Controllers\Controller;
+use App\Models\Paciente;
 use App\Models\Practica;
 use App\Models\Turno;
 use App\Models\User;
@@ -19,7 +20,9 @@ class PortalTurnosController extends Controller
 {
     public function index()
     {
-        return view('portal.turnos');
+        return view('portal.turnos', [
+            'obrasSociales' => config('paciente.obras_sociales'),
+        ]);
     }
 
     public function medicos()
@@ -163,9 +166,18 @@ class PortalTurnosController extends Controller
             'medico_id' => 'required|integer|exists:users,id',
             'fecha'     => 'required|date|after_or_equal:today',
             'hora'      => 'required|date_format:H:i',
-            'nombre'    => 'required|string|max:120',
-            'whatsapp'  => ['required', 'regex:/^\d{10,11}$/'],
+            'nombre'      => 'required|string|max:120',
+            'apellido'    => 'required|string|max:120',
+            'dni'         => ['required', 'regex:/^\d{7,8}$/'],
+            'obra_social' => 'required|string|max:80',
+            'afiliado'    => 'nullable|string|max:40',
+            'whatsapp'    => ['required', 'regex:/^\d{10,11}$/'],
         ]);
+
+        $data['nombre'] = trim($data['nombre']);
+        $data['apellido'] = trim($data['apellido']);
+        $data['obra_social'] = $this->normalizarObraSocial($data['obra_social']);
+        $data['afiliado'] = $data['obra_social'] === 'particular' ? null : (trim($data['afiliado'] ?? '') ?: null);
 
         $medico = User::findOrFail($data['medico_id']);
 
@@ -178,7 +190,7 @@ class PortalTurnosController extends Controller
             ], 409);
         }
 
-        $notas = "Reserva web — Nombre: {$data['nombre']} | WhatsApp: {$data['whatsapp']}";
+        $notas = "Reserva web — Nombre: {$data['nombre']} {$data['apellido']} | DNI: {$data['dni']} | WhatsApp: {$data['whatsapp']}";
 
         $consulta = Practica::withoutGlobalScopes()
             ->where('medico_id', $medico->id)
@@ -186,7 +198,8 @@ class PortalTurnosController extends Controller
             ->first();
 
         try {
-            $turno = DB::transaction(function () use ($medico, $data, $consulta, $notas) {
+            $paciente = null;
+            $turno = DB::transaction(function () use ($medico, $data, $consulta, $notas, &$paciente) {
                 // Remove any cancelled turno that occupies this slot
                 Turno::withoutGlobalScopes()
                     ->where('medico_id', $medico->id)
@@ -195,9 +208,11 @@ class PortalTurnosController extends Controller
                     ->where('estado', EstadosTurno::Cancelado)
                     ->delete();
 
+                $paciente = $this->resolverPaciente($medico, $data);
+
                 return Turno::withoutGlobalScopes()->create([
                     'medico_id'   => $medico->id,
-                    'paciente_id' => null,
+                    'paciente_id' => $paciente->id,
                     'practica_id' => $consulta?->id,
                     'fecha'       => $data['fecha'],
                     'hora'        => $data['hora'],
@@ -208,7 +223,12 @@ class PortalTurnosController extends Controller
                 ]);
             });
 
-            $medico->notify(new TurnoSolicitadoNotification($turno));
+            $medico->notify(new TurnoSolicitadoNotification(
+                turno: $turno,
+                datosWeb: $data,
+                pacienteNuevo: $paciente->wasRecentlyCreated,
+                camposCompletados: array_keys(array_diff_key($paciente->getChanges(), array_flip(['updated_at', 'created_at']))),
+            ));
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'UNIQUE constraint failed') || $e->getCode() === '23000') {
                 return response()->json([
@@ -246,5 +266,59 @@ class PortalTurnosController extends Controller
             5 => 'VIE',
             6 => 'SÁB',
         };
+    }
+
+    /**
+     * Busca el paciente del médico por DNI. Si existe, solo completa los campos vacíos
+     * (no pisa datos cargados por el consultorio). Si no existe, lo crea.
+     */
+    private function resolverPaciente(User $medico, array $data): Paciente
+    {
+        $paciente = Paciente::withoutGlobalScopes()
+            ->where('medico_id', $medico->id)
+            ->where('dni', $data['dni'])
+            ->first();
+
+        $datosWeb = [
+            'nombre'      => $data['nombre'],
+            'apellido'    => $data['apellido'],
+            'telefono'    => $data['whatsapp'],
+            'obra_social' => $data['obra_social'],
+            'afiliado'    => $data['afiliado'],
+        ];
+
+        if (! $paciente) {
+            return Paciente::withoutGlobalScopes()->create($datosWeb + [
+                'dni'       => $data['dni'],
+                'medico_id' => $medico->id,
+            ]);
+        }
+
+        foreach ($datosWeb as $campo => $valor) {
+            if (blank($paciente->{$campo}) && filled($valor)) {
+                $paciente->{$campo} = $valor;
+            }
+        }
+        $paciente->save();
+
+        return $paciente;
+    }
+
+    /**
+     * Mapea la obra social elegida a la clave de config/paciente.php si coincide
+     * (por clave o por etiqueta); si es una "Otra" libre, la guarda tal cual en minúsculas.
+     */
+    private function normalizarObraSocial(string $obraSocial): string
+    {
+        $obraSocial = trim($obraSocial);
+        $lista = config('paciente.obras_sociales');
+
+        foreach ($lista as $clave => $etiqueta) {
+            if (mb_strtolower($obraSocial) === $clave || mb_strtolower($obraSocial) === mb_strtolower($etiqueta)) {
+                return $clave;
+            }
+        }
+
+        return mb_strtolower($obraSocial);
     }
 }

@@ -10,7 +10,10 @@ use App\Models\Turno;
 use App\Notifications\RecordatorioTurnoWhatsApp;
 use Carbon\Carbon;
 use Filament\Actions\Action as HeaderAction;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use Filament\Support\Enums\MaxWidth;
 use Filament\Resources\Components\Tab;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Tables\Actions\Action as TableAction;
@@ -41,6 +44,134 @@ class ListRecordatorios extends ListRecords
         $especialidad = $medico->especialidad ? " ({$medico->especialidad})" : '';
 
         return "Dra. {$nombre}{$especialidad}";
+    }
+
+    /**
+     * Acción base para los mensajes de WhatsApp: abre un modal con el mensaje
+     * precargado y editable; al enviar se abre WhatsApp con el texto final.
+     */
+    private static function accionWhatsApp(string $nombre): TableAction
+    {
+        return TableAction::make($nombre)
+            ->iconButton()
+            ->modalWidth(MaxWidth::TwoExtraLarge)
+            ->modalSubmitActionLabel('Enviar por WhatsApp')
+            ->form([
+                Hidden::make('token'),
+                Textarea::make('mensaje')
+                    ->label('Mensaje')
+                    ->helperText('Podés editarlo antes de enviar. Los *asteriscos* marcan negrita en WhatsApp.')
+                    ->rows(14)
+                    ->required(),
+            ]);
+    }
+
+    private function abrirWhatsApp(string $telefono, string $mensaje): void
+    {
+        $url = "https://api.whatsapp.com/send?phone=549{$telefono}&text=" . rawurlencode($mensaje);
+
+        $this->js('window.open(' . json_encode($url) . ", '_blank')");
+    }
+
+    private static function nuevoTurnoToken(): string
+    {
+        do {
+            $token = Str::random(40);
+        } while (Turno::withoutGlobalScopes()->where('turno_token', $token)->exists());
+
+        return $token;
+    }
+
+    public static function mensajeAvisoAsignacion(Turno $turno): string
+    {
+        $paciente = $turno->paciente;
+        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
+
+        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+            'Le confirmamos que su turno con la *' . static::medicoNombreCompleto($turno->medico) . "* quedó asignado correctamente.\n\n" .
+            "*{$fecha} a las {$turno->hora} hs*\n" .
+            '*' . self::DIRECCION_CONSULTORIO . "*\n" .
+            self::INSTRUCCION_TIMBRE . "\n" .
+            "Si por algún motivo no puede asistir, le pedimos que nos lo informe con anticipación.\n\n" .
+            self::FIRMA_CONSULTORIO;
+    }
+
+    public static function mensajeSenia(Turno $turno): string
+    {
+        $paciente = $turno->paciente;
+        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
+        $monto = auth()->user()->monto_senia;
+        $alias = auth()->user()->alias_pago;
+
+        $montoTexto = $monto ? " de *\${$monto}*" : '';
+        $aliasTexto = $alias ? "Alias: *{$alias}*\n" : '';
+        $costoPractica = $turno->practica?->costo !== null
+            ? number_format($turno->practica->costo, 2, ',', '.')
+            : '0';
+
+        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+            "Tiene un turno el *{$fecha} a las {$turno->hora} hs*, el valor del mismo es de *\${$costoPractica}*.\n" .
+            "Para confirmar su turno deberá abonar una seña{$montoTexto} que luego será descontada del valor total.\n\n" .
+            "Información bancaria para abonar la seña:\n" .
+            $aliasTexto .
+            "CBU: *0140029803505567741050*\n" .
+            "Titular de la cuenta: *Mailin Monti*\n\n" .
+            "Por favor, envíe el comprobante por este chat dentro de las *48 horas hábiles* para mantener la reserva de su turno.\n\n" .
+            self::FIRMA_CONSULTORIO;
+    }
+
+    public static function mensajeSeniaPendiente(Turno $turno): string
+    {
+        $paciente = $turno->paciente;
+        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
+
+        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+            "Le escribimos por su turno del *{$fecha} a las {$turno->hora} hs*. Todavía no recibimos el comprobante de la seña para confirmar la reserva.\n\n" .
+            "Puede enviarlo por este chat. Si necesita nuevamente los datos bancarios, avísenos y se los reenviamos.\n\n" .
+            self::FIRMA_CONSULTORIO;
+    }
+
+    public static function mensajeCancelacionFaltaPago(Turno $turno): string
+    {
+        $paciente = $turno->paciente;
+        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
+        $portalUrl = config('app.url') . '/portal-turnos';
+
+        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+            "Le informamos que su turno del *{$fecha} a las {$turno->hora} hs* fue cancelado debido a que no recibimos el pago de la seña dentro del plazo establecido.\n\n" .
+            "Si desea reservar un nuevo turno, puede hacerlo desde nuestro portal:\n{$portalUrl}\n\n" .
+            "También puede comunicarse con nosotros por este mismo chat para asignarle un nuevo turno.\n\n" .
+            self::FIRMA_CONSULTORIO;
+    }
+
+    public static function mensajeRecordatorioSemana(Turno $turno): string
+    {
+        $paciente = $turno->paciente;
+        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
+
+        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+            'Le recordamos que la próxima semana tiene un turno con la *' . static::medicoNombreCompleto($turno->medico) . "*.\n\n" .
+            "*{$fecha} a las {$turno->hora} hs*\n" .
+            '*' . self::DIRECCION_CONSULTORIO . "*\n\n" .
+            "Unos días antes del turno le enviaremos un mensaje para que confirme su asistencia.\n" .
+            "Si por algún motivo no puede asistir, le pedimos que nos lo informe con anticipación por este chat.\n\n" .
+            self::FIRMA_CONSULTORIO;
+    }
+
+    public static function mensajeRecordatorio(Turno $turno, string $token): string
+    {
+        $paciente = $turno->paciente;
+        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
+        $appUrl = config('app.url');
+
+        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
+            'Le recordamos que tiene un turno con la *' . static::medicoNombreCompleto($turno->medico) . "*.\n\n" .
+            "*{$fecha} a las {$turno->hora} hs*\n" .
+            '*' . self::DIRECCION_CONSULTORIO . "*\n" .
+            self::INSTRUCCION_TIMBRE . "\n\n" .
+            "*Confirmar turno:*\n{$appUrl}/turno/confirmar/{$turno->id}?token={$token}\n\n" .
+            "*Cancelar turno:*\n{$appUrl}/turno/cancelar/{$turno->id}?token={$token}\n\n" .
+            self::FIRMA_CONSULTORIO;
     }
 
     protected function getHeaderActions(): array
@@ -210,85 +341,44 @@ class ListRecordatorios extends ListRecords
             ])
             ->actions([
                 // Tab 0: enviar aviso de turno asignado
-                TableAction::make('enviar_aviso_asignacion')
+                static::accionWhatsApp('enviar_aviso_asignacion')
                     ->tooltip('Enviar aviso de turno asignado')
                     ->icon('heroicon-o-check-badge')
-                    ->iconButton()
                     ->color('success')
                     ->visible(fn (Turno $record) => ($this->activeTab === 'aviso_asignacion' || $this->activeTab === null) && $record->paciente_id !== null)
-                    ->requiresConfirmation()
                     ->modalHeading('Enviar aviso de turno asignado')
-                    ->modalDescription(fn (Turno $record) => "Se enviará un aviso a {$record->paciente->nombre} {$record->paciente->apellido} confirmando que su turno fue asignado correctamente y se marcará como enviado.")
-                    ->modalSubmitActionLabel('Marcar como enviado y abrir WhatsApp')
-                    ->action(function (Turno $record) {
+                    ->modalDescription('Al enviar, el aviso se marcará como enviado.')
+                    ->fillForm(fn (Turno $record) => ['mensaje' => static::mensajeAvisoAsignacion($record)])
+                    ->action(function (Turno $record, array $data) {
                         $record->update(['aviso_asignacion_enviado_at' => now()]);
-
-                        $paciente = $record->paciente;
-                        $medicoNombre = static::medicoNombreCompleto($record->medico);
-                        $fecha = Carbon::parse($record->fecha)->format('d/m/Y');
-
-                        $mensaje = rawurlencode(
-                            "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-                            "Le confirmamos que su turno con la *{$medicoNombre}* quedó asignado correctamente.\n\n" .
-                            "*{$fecha} a las {$record->hora} hs*\n" .
-                            "*" . self::DIRECCION_CONSULTORIO . "*\n" .
-                            self::INSTRUCCION_TIMBRE . "\n" .
-                            "Si por algún motivo no puede asistir, le pedimos que nos lo informe con anticipación.\n\n" .
-                            self::FIRMA_CONSULTORIO
-                        );
-
-                        $url = "https://api.whatsapp.com/send?phone=549{$paciente->telefono}&text={$mensaje}";
-
-                        $this->js("window.open(" . json_encode($url) . ", '_blank')");
+                        $this->abrirWhatsApp($record->paciente->telefono, $data['mensaje']);
                     }),
 
-                // Tab 1: informar seña (link directo a WhatsApp, sin modal)
-                TableAction::make('informar_senia')
+                // Tab 1: informar seña
+                static::accionWhatsApp('informar_senia')
                     ->tooltip('Informar seña')
                     ->icon('heroicon-o-chat-bubble-left-ellipsis')
-                    ->iconButton()
                     ->color('success')
                     ->visible(fn (Turno $record) => $this->activeTab === 'sin_informar' && $record->paciente_id !== null)
-                    ->action(function (Turno $record) {
+                    ->modalHeading('Informar seña')
+                    ->modalDescription('Al enviar, la seña se marcará como informada.')
+                    ->fillForm(fn (Turno $record) => ['mensaje' => static::mensajeSenia($record)])
+                    ->action(function (Turno $record, array $data) {
                         $record->update(['senia_informada_at' => now()]);
-
-                        $paciente = $record->paciente;
-                        $fecha = Carbon::parse($record->fecha)->format('d/m/Y');
-                        $monto = auth()->user()->monto_senia;
-                        $alias = auth()->user()->alias_pago;
-
-                        $montoTexto = $monto ? " de *\${$monto}*" : '';
-                        $aliasTexto = $alias ? "Alias: *{$alias}*\n" : '';
-                        $costoPractica = $record->practica?->costo !== null
-                            ? number_format($record->practica->costo, 2, ',', '.')
-                            : '0';
-
-                        $mensaje = rawurlencode(
-                            "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-                            "Tiene un turno el *{$fecha} a las {$record->hora} hs*, el valor del mismo es de *\${$costoPractica}*.\n" .
-                            "Para confirmar su turno deberá abonar una seña{$montoTexto} que luego será descontada del valor total.\n\n" .
-                            "Información bancaria para abonar la seña:\n" .
-                            "{$aliasTexto}" .
-                            "CBU: *0140029803505567741050*\n" .
-                            "Titular de la cuenta: *Mailin Monti*\n\n" .
-                            "Por favor, envíe el comprobante por este chat dentro de las *48 horas hábiles* para mantener la reserva de su turno.\n\n" .
-                            self::FIRMA_CONSULTORIO
-                        );
-
-                        $url = "https://api.whatsapp.com/send?phone=549{$paciente->telefono}&text={$mensaje}";
-
-                        $this->js("window.open(" . json_encode($url) . ", '_blank')");
+                        $this->abrirWhatsApp($record->paciente->telefono, $data['mensaje']);
                     }),
 
-                // Tab 2: ir a WhatsApp
-                TableAction::make('ver_whatsapp_senia')
+                // Tab 2: escribir por WhatsApp (precargado con recordatorio de seña pendiente; no marca nada)
+                static::accionWhatsApp('ver_whatsapp_senia')
+                    ->label('Ir a WhatsApp')
                     ->tooltip('Ir a WhatsApp')
                     ->icon('heroicon-o-chat-bubble-left-ellipsis')
-                    ->iconButton()
                     ->color('success')
                     ->visible(fn (Turno $record) => $this->activeTab === 'informados' && $record->paciente_id !== null)
-                    ->url(fn (Turno $record) => "https://api.whatsapp.com/send?phone=549{$record->paciente->telefono}")
-                    ->openUrlInNewTab(),
+                    ->modalHeading('Escribir por WhatsApp')
+                    ->modalDescription('Mensaje sugerido para recordar la seña pendiente. Enviarlo no cambia el estado del turno.')
+                    ->fillForm(fn (Turno $record) => ['mensaje' => static::mensajeSeniaPendiente($record)])
+                    ->action(fn (Turno $record, array $data) => $this->abrirWhatsApp($record->paciente->telefono, $data['mensaje'])),
 
                 // Tab 2: marcar seña como pagada
                 TableAction::make('marcar_pagada')
@@ -315,92 +405,69 @@ class ListRecordatorios extends ListRecords
                     }),
 
                 // Tab 2: cancelar por falta de pago
-                TableAction::make('cancelar_falta_pago')
+                static::accionWhatsApp('cancelar_falta_pago')
                     ->tooltip('Cancelar por falta de pago de seña')
                     ->icon('heroicon-o-x-circle')
-                    ->iconButton()
                     ->color('danger')
                     ->visible(fn (Turno $record) => $this->activeTab === 'informados'
                         && $record->paciente_id !== null
                         && $record->senia_informada_at
                         && $record->senia_informada_at->diffInDays(now()) >= 2
                     )
-                    ->requiresConfirmation()
                     ->modalHeading('Cancelar turno por falta de pago de seña')
-                    ->modalDescription(fn (Turno $record) => "Se cancelará el turno de {$record->paciente->nombre} {$record->paciente->apellido} y se abrirá WhatsApp para avisarle.")
-                    ->modalSubmitActionLabel('Cancelar turno y abrir WhatsApp')
-                    ->action(function (Turno $record) {
+                    ->modalDescription('Al enviar, el turno se cancelará.')
+                    ->modalSubmitActionLabel('Cancelar turno y enviar')
+                    ->fillForm(fn (Turno $record) => ['mensaje' => static::mensajeCancelacionFaltaPago($record)])
+                    ->action(function (Turno $record, array $data) {
                         $record->update(['estado' => EstadosTurno::Cancelado]);
-
-                        $paciente = $record->paciente;
-                        $fecha = Carbon::parse($record->fecha)->format('d/m/Y');
-                        $portalUrl = config('app.url') . '/portal-turnos';
-
-                        $mensaje = rawurlencode(
-                            "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-                            "Le informamos que su turno del *{$fecha} a las {$record->hora} hs* fue cancelado debido a que no recibimos el pago de la seña dentro del plazo establecido.\n\n" .
-                            "Si desea reservar un nuevo turno, puede hacerlo desde nuestro portal:\n{$portalUrl}\n\n" .
-                            "También puede comunicarse con nosotros por este mismo chat para asignarle un nuevo turno.\n\n" .
-                            self::FIRMA_CONSULTORIO
-                        );
-
-                        $url = "https://api.whatsapp.com/send?phone=549{$paciente->telefono}&text={$mensaje}";
 
                         Notification::make()
                             ->warning()
                             ->title('Turno cancelado')
-                            ->body("{$paciente->nombre} {$paciente->apellido}")
+                            ->body("{$record->paciente->nombre} {$record->paciente->apellido}")
                             ->send();
 
-                        $this->js("window.open(" . json_encode($url) . ", '_blank')");
+                        $this->abrirWhatsApp($record->paciente->telefono, $data['mensaje']);
                     }),
 
-                // Tab 3: enviar recordatorio con links de confirmación/cancelación
-                TableAction::make('enviar_recordatorio')
+                // Tab 3: recordatorio informativo una semana antes (sin links)
+                static::accionWhatsApp('enviar_recordatorio_semana')
+                    ->tooltip('Enviar recordatorio de una semana')
+                    ->icon('heroicon-o-calendar')
+                    ->color('warning')
+                    ->visible(fn (Turno $record) => $this->activeTab === 'recordatorio_semana' && $record->paciente_id !== null)
+                    ->modalHeading('Enviar recordatorio de una semana')
+                    ->modalDescription('Al enviar, el recordatorio de una semana se marcará como enviado.')
+                    ->fillForm(fn (Turno $record) => ['mensaje' => static::mensajeRecordatorioSemana($record)])
+                    ->action(function (Turno $record, array $data) {
+                        $record->update(['recordatorio_semana_enviado_at' => now()]);
+                        $this->abrirWhatsApp($record->paciente->telefono, $data['mensaje']);
+                    }),
+
+                // Tab 4: enviar recordatorio con links de confirmación/cancelación.
+                // El token se genera al abrir el modal (para mostrar los links en el preview)
+                // y recién se guarda al enviar.
+                static::accionWhatsApp('enviar_recordatorio')
                     ->tooltip('Enviar recordatorio')
                     ->icon('heroicon-o-bell-alert')
-                    ->iconButton()
                     ->color('warning')
                     ->visible(fn (Turno $record) => $this->activeTab === 'recordatorio' && $record->paciente_id !== null)
-                    ->requiresConfirmation()
                     ->modalHeading('Enviar recordatorio de turno')
-                    ->modalDescription(fn (Turno $record) => "Se generarán links de confirmación/cancelación para {$record->paciente->nombre} {$record->paciente->apellido} y se marcará el recordatorio como enviado.")
-                    ->modalSubmitActionLabel('Marcar como enviado y abrir WhatsApp')
-                    ->action(function (Turno $record) {
-                        $token = Str::random(40);
+                    ->modalDescription('Al enviar, el recordatorio se marcará como enviado. No borres los links de confirmar y cancelar.')
+                    ->fillForm(function (Turno $record) {
+                        $token = static::nuevoTurnoToken();
 
-                        while (Turno::withoutGlobalScopes()->where('turno_token', $token)->exists()) {
-                            $token = Str::random(40);
-                        }
-
+                        return [
+                            'token' => $token,
+                            'mensaje' => static::mensajeRecordatorio($record, $token),
+                        ];
+                    })
+                    ->action(function (Turno $record, array $data) {
                         $record->update([
                             'recordatorio_enviado_at' => now(),
-                            'turno_token' => $token,
+                            'turno_token' => $data['token'],
                         ]);
-
-                        $paciente = $record->paciente;
-                        $fecha = Carbon::parse($record->fecha)->format('d/m/Y');
-                        $appUrl = config('app.url');
-
-                        $confirmUrl = "{$appUrl}/turno/confirmar/{$record->id}?token={$token}";
-                        $cancelUrl = "{$appUrl}/turno/cancelar/{$record->id}?token={$token}";
-
-                        $medicoNombre = static::medicoNombreCompleto($record->medico);
-
-                        $mensaje = rawurlencode(
-                            "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-                            "Le recordamos que tiene un turno con la *{$medicoNombre}*.\n\n" .
-                            "*{$fecha} a las {$record->hora} hs*\n" .
-                            "*" . self::DIRECCION_CONSULTORIO . "*\n" .
-                            self::INSTRUCCION_TIMBRE . "\n\n" .
-                            "*Confirmar turno:*\n{$confirmUrl}\n\n" .
-                            "*Cancelar turno:*\n{$cancelUrl}\n\n" .
-                            self::FIRMA_CONSULTORIO
-                        );
-
-                        $url = "https://api.whatsapp.com/send?phone=549{$paciente->telefono}&text={$mensaje}";
-
-                        $this->js("window.open(" . json_encode($url) . ", '_blank')");
+                        $this->abrirWhatsApp($record->paciente->telefono, $data['mensaje']);
                     }),
 
                 // Tab 3: enviar recordatorio via API de WhatsApp
@@ -530,6 +597,11 @@ class ListRecordatorios extends ListRecords
                     ->whereDate('fecha', '>=', today())
                 ),
 
+            'recordatorio_semana' => Tab::make('Recordatorio 1 semana')
+                ->icon('heroicon-o-calendar')
+                ->badge(static::queryRecordatorioSemana(Turno::query())->count())
+                ->modifyQueryUsing(fn ($query) => static::queryRecordatorioSemana($query)),
+
             'recordatorio' => Tab::make('Recordatorio pendiente')
                 ->icon('heroicon-o-bell-alert')
                 ->badge(
@@ -553,6 +625,23 @@ class ListRecordatorios extends ListRecords
                     })
                 ),
         ];
+    }
+
+    /**
+     * Turnos que entran en la ventana de la próxima semana (hasta 7 días corridos),
+     * excluyendo los que ya caen en la ventana del recordatorio de 2 días hábiles:
+     * esos reciben directamente el recordatorio con links de confirmación.
+     */
+    public static function queryRecordatorioSemana(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        $ultimoDiaVentana48hs = last(static::nextBusinessDays(2));
+
+        return $query
+            ->whereNull('recordatorio_semana_enviado_at')
+            ->whereNull('recordatorio_enviado_at')
+            ->whereIn('estado', [EstadosTurno::Pendiente->value])
+            ->whereDate('fecha', '>', $ultimoDiaVentana48hs)
+            ->whereDate('fecha', '<=', today()->addDays(7));
     }
 
     public static function nextBusinessDays(int $count): array
