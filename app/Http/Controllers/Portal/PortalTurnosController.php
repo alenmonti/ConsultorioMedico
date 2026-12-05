@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Enums\EstadosTurno;
+use App\Enums\Roles;
 use App\Enums\TipoTurno;
 use App\Http\Controllers\Controller;
 use App\Models\Paciente;
@@ -15,6 +16,7 @@ use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class PortalTurnosController extends Controller
 {
@@ -28,6 +30,7 @@ class PortalTurnosController extends Controller
     public function medicos()
     {
         $medicos = User::where('portal_turnos_activo', true)
+            ->where('rol', Roles::Medico->value)
             ->select('id', 'name', 'surname', 'especialidad', 'descripcion', 'foto_portal', 'whatsapp')
             ->get()
             ->map(fn ($u) => [
@@ -45,7 +48,7 @@ class PortalTurnosController extends Controller
     public function semana(Request $request, ScheduleService $schedule)
     {
         $request->validate([
-            'medico_id' => 'required|integer|exists:users,id',
+            'medico_id' => $this->reglaMedicoDelPortal(),
             'desde'     => 'required|date',
         ]);
 
@@ -108,7 +111,7 @@ class PortalTurnosController extends Controller
     public function disponibilidad(Request $request, ScheduleService $schedule)
     {
         $request->validate([
-            'medico_id' => 'required|integer|exists:users,id',
+            'medico_id' => $this->reglaMedicoDelPortal(),
         ]);
 
         $medico = User::findOrFail($request->medico_id);
@@ -132,7 +135,7 @@ class PortalTurnosController extends Controller
     public function horarios(Request $request, ScheduleService $schedule)
     {
         $request->validate([
-            'medico_id' => 'required|integer|exists:users,id',
+            'medico_id' => $this->reglaMedicoDelPortal(),
             'fecha'     => 'required|date',
         ]);
 
@@ -163,7 +166,7 @@ class PortalTurnosController extends Controller
     public function reservar(Request $request)
     {
         $data = $request->validate([
-            'medico_id' => 'required|integer|exists:users,id',
+            'medico_id' => $this->reglaMedicoDelPortal(),
             'fecha'     => 'required|date|after_or_equal:today',
             'hora'      => 'required|date_format:H:i',
             'nombre'      => 'required|string|max:120',
@@ -240,6 +243,21 @@ class PortalTurnosController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Solo médicos con el portal activo: los demás usuarios (médicos con el portal apagado,
+     * secretarios, admin) no se pueden consultar ni reservar aunque se conozca su id.
+     */
+    private function reglaMedicoDelPortal(): array
+    {
+        return [
+            'required',
+            'integer',
+            Rule::exists('users', 'id')
+                ->where('rol', Roles::Medico->value)
+                ->where('portal_turnos_activo', true),
+        ];
     }
 
     private function diaSemana(int $dayOfWeek): string

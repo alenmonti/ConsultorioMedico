@@ -46,7 +46,8 @@ class ViewFile extends Page implements HasForms, HasInfolists
     
     public function mount()
     {
-        $this->paciente = Paciente::find(request()->paciente_id);
+        // Con el scope Own, un paciente de otro médico no existe para este usuario: 404.
+        $this->paciente = Paciente::findOrFail(request()->paciente_id);
     }
 
     public function evolucionForm()
