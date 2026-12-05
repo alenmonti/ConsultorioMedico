@@ -122,22 +122,20 @@ class RecordatoriosWhatsAppModalTest extends TestCase
         $this->assertSame(EstadosTurno::Cancelado, $turno->fresh()->estado);
     }
 
-    public function test_ir_a_whatsapp_precarga_recordatorio_de_senia_y_no_cambia_estado(): void
+    public function test_ir_a_whatsapp_solo_abre_el_chat_sin_mensaje_ni_modal(): void
     {
+        $this->configurarGateway(['success' => true, 'id' => 'MSG1']);
         $turno = $this->crearTurno('2024-06-20', ['senia_informada_at' => now()->subDay()]);
 
-        $component = Livewire::test(ListRecordatorios::class)
+        Livewire::test(ListRecordatorios::class)
             ->set('activeTab', 'informados')
-            ->mountTableAction('ver_whatsapp_senia', $turno);
-
-        $this->assertStringContainsString('comprobante de la seña', $component->get('mountedTableActionsData.0.mensaje'));
-
-        $component->callMountedTableAction()->assertHasNoTableActionErrors();
+            ->assertTableActionHasUrl('ver_whatsapp_senia', 'https://api.whatsapp.com/send?phone=5491122334455', $turno)
+            ->assertTableActionShouldOpenUrlInNewTab('ver_whatsapp_senia', $turno);
 
         $turno->refresh();
         $this->assertNull($turno->senia_pagada_at);
         $this->assertSame(EstadosTurno::Pendiente, $turno->estado);
-        $this->assertStringContainsString('api.whatsapp.com', implode(' ', $component->effects['xjs'] ?? []));
+        Http::assertNotSent(fn (Request $request) => str_ends_with($request->url(), '/send'));
     }
 
     public function test_enviar_directo_manda_el_texto_editado_por_la_sesion_del_medico_y_lo_registra(): void

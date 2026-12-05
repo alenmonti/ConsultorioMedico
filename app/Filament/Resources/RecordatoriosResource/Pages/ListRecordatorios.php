@@ -214,17 +214,6 @@ class ListRecordatorios extends ListRecords
             self::FIRMA_CONSULTORIO;
     }
 
-    public static function mensajeSeniaPendiente(Turno $turno): string
-    {
-        $paciente = $turno->paciente;
-        $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
-
-        return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-            "Le escribimos por su turno del *{$fecha} a las {$turno->hora} hs*. Todavía no recibimos el comprobante de la seña para confirmar la reserva.\n\n" .
-            "Puede enviarlo por este chat. Si necesita nuevamente los datos bancarios, avísenos y se los reenviamos.\n\n" .
-            self::FIRMA_CONSULTORIO;
-    }
-
     public static function mensajeCancelacionFaltaPago(Turno $turno): string
     {
         $paciente = $turno->paciente;
@@ -513,19 +502,15 @@ class ListRecordatorios extends ListRecords
                         fn () => $record->update(['senia_informada_at' => now()]),
                     )),
 
-                // Tab 2: escribir por WhatsApp (precargado con recordatorio de seña pendiente; no marca nada)
-                static::accionWhatsApp('ver_whatsapp_senia')
-                    ->label('Ir a WhatsApp')
+                // Tab 2: abrir el chat del paciente para revisar si mandó el comprobante (no envía nada)
+                TableAction::make('ver_whatsapp_senia')
                     ->tooltip('Ir a WhatsApp')
                     ->icon('heroicon-o-chat-bubble-left-ellipsis')
+                    ->iconButton()
                     ->color('success')
                     ->visible(fn (Turno $record) => $this->activeTab === 'informados' && $record->paciente_id !== null)
-                    ->modalHeading('Escribir por WhatsApp')
-                    ->modalDescription('Mensaje sugerido para recordar la seña pendiente. Enviarlo no cambia el estado del turno.')
-                    ->fillForm(fn (Turno $record) => ['mensaje' => static::mensajeSeniaPendiente($record)])
-                    ->action(fn (TableAction $action, Turno $record, array $data, array $arguments) => $this->enviarWhatsApp(
-                        $action, $record, $data, $arguments,
-                    )),
+                    ->url(fn (Turno $record) => "https://api.whatsapp.com/send?phone=549{$record->paciente->telefono}")
+                    ->openUrlInNewTab(),
 
                 // Tab 2: marcar seña como pagada
                 TableAction::make('marcar_pagada')
