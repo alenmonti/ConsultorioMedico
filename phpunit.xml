@@ -29,5 +29,9 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="WHATSAPP_API_TOKEN" value=""/>
+        <env name="WHATSAPP_SESSION_PREFIX" value="medico-"/>
+        <env name="WHATSAPP_LIMITE_HORA" value="20"/>
+        <env name="WHATSAPP_LIMITE_DIA" value="100"/>
     </php>
 </phpunit>

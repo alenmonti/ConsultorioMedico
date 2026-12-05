@@ -1,0 +1,19 @@
+services:
+  gateway:
+    build: .
+    container_name: whatsapp-gateway
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AUTH_DIR: /app/auth
+      PORT: 3000
+    volumes:
+      - ./auth:/app/auth
+    # Nginx Proxy Manager reenvía wsp.<dominio> a 192.168.1.40:3000.
+    ports:
+      - "3000:3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

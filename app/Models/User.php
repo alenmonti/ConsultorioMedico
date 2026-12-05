@@ -44,6 +44,12 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
         'whatsapp',
         'monto_senia',
         'alias_pago',
+        'nombre_consultorio',
+        'titulo_profesional',
+        'direccion_consultorio',
+        'indicaciones_llegada',
+        'cbu',
+        'titular_cuenta',
         'resumen_diario_turnos',
     ];
 
@@ -70,6 +76,38 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
             'rol' => Roles::class,
             'resumen_diario_turnos' => 'boolean',
         ];
+    }
+
+    public const TITULOS_PROFESIONALES = ['Dra.' => 'Dra.', 'Dr.' => 'Dr.', 'Lic.' => 'Lic.'];
+
+    /**
+     * Nombre con título y especialidad, como aparece en los mensajes: "Dra. Ana López (Pediatría)".
+     */
+    public function nombreProfesional(): string
+    {
+        $nombre = trim(implode(' ', array_filter([$this->titulo_profesional, $this->name, $this->surname])));
+
+        return $this->especialidad ? "{$nombre} ({$this->especialidad})" : $nombre;
+    }
+
+    /**
+     * Artículo para "turno con la Dra. …" según el título; vacío si no corresponde.
+     */
+    public function articuloProfesional(): string
+    {
+        return match ($this->titulo_profesional) {
+            'Dra.' => 'la ',
+            'Dr.' => 'el ',
+            default => '',
+        };
+    }
+
+    /**
+     * Nombre del consultorio para firmar mensajes y páginas; si no está cargado, el del médico.
+     */
+    public function nombreConsultorio(): string
+    {
+        return $this->nombre_consultorio ?: $this->nombreProfesional();
     }
 
     public function turnos()

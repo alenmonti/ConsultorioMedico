@@ -12,11 +12,6 @@ class Paciente extends Model
 {
     use HasFactory, Notifiable;
 
-    public function routeNotificationForWhatsapp(): string
-    {
-        return $this->telefono ?? '';
-    }
-
     protected $fillable = [
         'nombre',
         'apellido',
