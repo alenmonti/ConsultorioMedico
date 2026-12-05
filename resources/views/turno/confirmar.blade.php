@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Consultorio Monti</title>
-    <meta property="og:title" content="Consultorio Monti">
+    @php($nombreConsultorio = isset($turno) && $turno?->medico ? $turno->medico->nombreConsultorio() : config('app.name'))
+    <title>{{ $nombreConsultorio }}</title>
+    <meta property="og:title" content="{{ $nombreConsultorio }}">
     <meta property="og:description" content="Tocá el link para ver los datos de tu turno y confirmarlo.">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }

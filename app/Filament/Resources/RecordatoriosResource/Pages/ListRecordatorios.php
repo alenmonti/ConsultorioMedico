@@ -7,6 +7,7 @@ use App\Enums\Roles;
 use App\Filament\Resources\PacienteResource;
 use App\Filament\Resources\RecordatoriosResource;
 use App\Models\Turno;
+use App\Models\User;
 use App\Services\WhatsAppException;
 use App\Services\WhatsAppService;
 use Carbon\Carbon;
@@ -36,20 +37,40 @@ class ListRecordatorios extends ListRecords
     // No usar emojis en los mensajes de WhatsApp: el redirect de wa.me/api.whatsapp.com
     // corrompe ciertos emojis (los reemplaza por U+FFFD) antes de que el chat los reciba,
     // y no depende de nuestro código (probado con urlencode, rawurlencode y sin pasar por wa.me).
-    private const DIRECCION_CONSULTORIO = 'Conesa 849, timbre 4F, Muñiz.';
-    private const INSTRUCCION_TIMBRE = 'Al llegar, toque el timbre para que puedan bajar a abrirle.';
-    private const FIRMA_CONSULTORIO = '*Consultorio Monti.*';
+    // Los datos del consultorio (dirección, indicaciones, datos bancarios, firma) salen de la
+    // configuración del médico del turno (Configuración → Datos del consultorio).
 
-    private static function medicoNombreCompleto(?\App\Models\User $medico): string
+    /**
+     * "la *Dra. Ana López (Pediatría)*", según el título del médico.
+     */
+    private static function conMedico(?User $medico): string
     {
-        if (! $medico) {
-            return '';
+        return $medico ? $medico->articuloProfesional() . '*' . $medico->nombreProfesional() . '*' : 'su médico';
+    }
+
+    /**
+     * Dirección en negrita e indicaciones para llegar, una por línea (las que estén cargadas).
+     */
+    private static function lineasLlegada(?User $medico, bool $conIndicaciones = true): string
+    {
+        $lineas = '';
+
+        if ($medico?->direccion_consultorio) {
+            $lineas .= "*{$medico->direccion_consultorio}*\n";
         }
 
-        $nombre = trim("{$medico->name} {$medico->surname}");
-        $especialidad = $medico->especialidad ? " ({$medico->especialidad})" : '';
+        if ($conIndicaciones && $medico?->indicaciones_llegada) {
+            $lineas .= "{$medico->indicaciones_llegada}\n";
+        }
 
-        return "Dra. {$nombre}{$especialidad}";
+        return $lineas;
+    }
+
+    private static function firma(?User $medico): string
+    {
+        $nombre = $medico?->nombreConsultorio() ?: config('app.name');
+
+        return '*' . rtrim($nombre, '.') . '.*';
     }
 
     /**
@@ -179,39 +200,42 @@ class ListRecordatorios extends ListRecords
     public static function mensajeAvisoAsignacion(Turno $turno): string
     {
         $paciente = $turno->paciente;
+        $medico = $turno->medico;
         $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
 
         return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-            'Le confirmamos que su turno con la *' . static::medicoNombreCompleto($turno->medico) . "* quedó asignado correctamente.\n\n" .
+            'Le confirmamos que su turno con ' . static::conMedico($medico) . " quedó asignado correctamente.\n\n" .
             "*{$fecha} a las {$turno->hora} hs*\n" .
-            '*' . self::DIRECCION_CONSULTORIO . "*\n" .
-            self::INSTRUCCION_TIMBRE . "\n" .
+            static::lineasLlegada($medico) .
             "Si por algún motivo no puede asistir, le pedimos que nos lo informe con anticipación.\n\n" .
-            self::FIRMA_CONSULTORIO;
+            static::firma($medico);
     }
 
     public static function mensajeSenia(Turno $turno): string
     {
         $paciente = $turno->paciente;
+        $medico = $turno->medico;
         $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
-        $monto = auth()->user()->monto_senia;
-        $alias = auth()->user()->alias_pago;
 
+        // Datos del médico del turno (no del usuario logueado: puede ser un secretario).
+        $monto = $medico?->monto_senia;
         $montoTexto = $monto ? " de *\${$monto}*" : '';
-        $aliasTexto = $alias ? "Alias: *{$alias}*\n" : '';
         $costoPractica = $turno->practica?->costo !== null
             ? number_format($turno->practica->costo, 2, ',', '.')
             : '0';
 
+        $datosBancarios = implode('', array_filter([
+            $medico?->alias_pago ? "Alias: *{$medico->alias_pago}*\n" : null,
+            $medico?->cbu ? "CBU: *{$medico->cbu}*\n" : null,
+            $medico?->titular_cuenta ? "Titular de la cuenta: *{$medico->titular_cuenta}*\n" : null,
+        ]));
+
         return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
             "Tiene un turno el *{$fecha} a las {$turno->hora} hs*, el valor del mismo es de *\${$costoPractica}*.\n" .
             "Para confirmar su turno deberá abonar una seña{$montoTexto} que luego será descontada del valor total.\n\n" .
-            "Información bancaria para abonar la seña:\n" .
-            $aliasTexto .
-            "CBU: *0140029803505567741050*\n" .
-            "Titular de la cuenta: *Mailin Monti*\n\n" .
+            ($datosBancarios ? "Información bancaria para abonar la seña:\n{$datosBancarios}\n" : '') .
             "Por favor, envíe el comprobante por este chat dentro de las *48 horas hábiles* para mantener la reserva de su turno.\n\n" .
-            self::FIRMA_CONSULTORIO;
+            static::firma($medico);
     }
 
     public static function mensajeCancelacionFaltaPago(Turno $turno): string
@@ -224,37 +248,38 @@ class ListRecordatorios extends ListRecords
             "Le informamos que su turno del *{$fecha} a las {$turno->hora} hs* fue cancelado debido a que no recibimos el pago de la seña dentro del plazo establecido.\n\n" .
             "Si desea reservar un nuevo turno, puede hacerlo desde nuestro portal:\n{$portalUrl}\n\n" .
             "También puede comunicarse con nosotros por este mismo chat para asignarle un nuevo turno.\n\n" .
-            self::FIRMA_CONSULTORIO;
+            static::firma($turno->medico);
     }
 
     public static function mensajeRecordatorioSemana(Turno $turno): string
     {
         $paciente = $turno->paciente;
+        $medico = $turno->medico;
         $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
 
         return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-            'Le recordamos que la próxima semana tiene un turno con la *' . static::medicoNombreCompleto($turno->medico) . "*.\n\n" .
+            'Le recordamos que la próxima semana tiene un turno con ' . static::conMedico($medico) . ".\n\n" .
             "*{$fecha} a las {$turno->hora} hs*\n" .
-            '*' . self::DIRECCION_CONSULTORIO . "*\n\n" .
+            static::lineasLlegada($medico, conIndicaciones: false) . "\n" .
             "Unos días antes del turno le enviaremos un mensaje para que confirme su asistencia.\n" .
             "Si por algún motivo no puede asistir, le pedimos que nos lo informe con anticipación por este chat.\n\n" .
-            self::FIRMA_CONSULTORIO;
+            static::firma($medico);
     }
 
     public static function mensajeRecordatorio(Turno $turno, string $token): string
     {
         $paciente = $turno->paciente;
+        $medico = $turno->medico;
         $fecha = Carbon::parse($turno->fecha)->format('d/m/Y');
         $appUrl = config('app.url');
 
         return "Hola {$paciente->nombre} {$paciente->apellido}, ¡buenos días!\n\n" .
-            'Le recordamos que tiene un turno con la *' . static::medicoNombreCompleto($turno->medico) . "*.\n\n" .
+            'Le recordamos que tiene un turno con ' . static::conMedico($medico) . ".\n\n" .
             "*{$fecha} a las {$turno->hora} hs*\n" .
-            '*' . self::DIRECCION_CONSULTORIO . "*\n" .
-            self::INSTRUCCION_TIMBRE . "\n\n" .
+            static::lineasLlegada($medico) . "\n" .
             "*Confirmar turno:*\n{$appUrl}/turno/confirmar/{$turno->id}?token={$token}\n\n" .
             "*Cancelar turno:*\n{$appUrl}/turno/cancelar/{$turno->id}?token={$token}\n\n" .
-            self::FIRMA_CONSULTORIO;
+            static::firma($medico);
     }
 
     protected function getHeaderActions(): array
