@@ -766,7 +766,7 @@
                         <div class="info-box-icon">
                             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
                         </div>
-                        <span>Te escribimos por <strong>WhatsApp en 24–48 hs hábiles</strong> para confirmar el turno y coordinar la seña.</span>
+                        <span>Te escribimos por <strong>WhatsApp en 24–48 hs hábiles</strong> para confirmar el turno.</span>
                     </div>
                 </div>
 
@@ -783,7 +783,7 @@
                             <div class="info-box-icon">
                                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                             </div>
-                            <span>Te contactamos por <strong>WhatsApp en 24–48 hs hábiles</strong> para confirmar y coordinar la seña.</span>
+                            <span>Te contactaremos por <strong>WhatsApp en 24–48 hs hábiles</strong> para confirmar.</span>
                         </div>
 
                     </div>
@@ -887,7 +887,7 @@
         // Update PC left text
         const pcLeft = $id('pc-left-content');
         const titles = [
-            { tag: 'Portal Pacientes', title: 'Reservá<br>tu turno.', sub: 'Elegí especialista, día y horario. Después te contactamos por WhatsApp en 24–48 hs hábiles para confirmar y coordinar la seña.' },
+            { tag: 'Portal Pacientes', title: 'Reservá<br>tu turno.', sub: 'Elegí especialista, día y horario. Después te contactaremos por WhatsApp en 24–48 hs hábiles para confirmar.' },
             { tag: 'Portal Pacientes', title: 'Elegí día<br><span class="brand">y horario.</span>', sub: 'Seleccioná el día y el horario que más te convenga.' },
             { tag: 'Casi listo.', title: 'Tus<br><span class="brand">datos.</span>', sub: 'Dejanos tus datos y tu WhatsApp. La reserva queda registrada y te confirmamos a la brevedad.' },
         ];
