@@ -36,6 +36,9 @@ return [
     ],
 
     'whatsapp' => [
+        // Interruptor del envío directo por el gateway (botón "Enviar directo", estado,
+        // contador y vinculación por QR). Apagado: Recordatorios solo abre el chat de WhatsApp.
+        'habilitado' => (bool) env('WHATSAPP_HABILITADO', false),
         'url' => env('WHATSAPP_API_URL', 'https://wsp.bewit.com.ar'),
         'token' => env('WHATSAPP_API_TOKEN', ''),
         // Service token de Cloudflare Access (opcional) para el hostname del gateway.
