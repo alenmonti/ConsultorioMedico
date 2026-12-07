@@ -26,7 +26,8 @@ class WhatsAppService
 
     public function isConfigured(): bool
     {
-        return filled(config('services.whatsapp.url')) && filled(config('services.whatsapp.token'));
+        return config('services.whatsapp.habilitado')
+            && filled(config('services.whatsapp.url')) && filled(config('services.whatsapp.token'));
     }
 
     /**

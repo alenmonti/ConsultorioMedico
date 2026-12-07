@@ -86,6 +86,20 @@ class WhatsAppServiceTest extends TestCase
         app(WhatsAppService::class)->send(1, '1122334455', 'Hola');
     }
 
+    public function test_send_lanza_excepcion_si_esta_deshabilitado(): void
+    {
+        config(['services.whatsapp.habilitado' => false]);
+        Http::fake();
+
+        $this->expectException(WhatsAppException::class);
+
+        try {
+            app(WhatsAppService::class)->send(1, '1122334455', 'Hola');
+        } finally {
+            Http::assertNothingSent();
+        }
+    }
+
     public function test_send_lanza_excepcion_si_no_esta_configurado(): void
     {
         config(['services.whatsapp.token' => '']);

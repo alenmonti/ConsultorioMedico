@@ -412,6 +412,23 @@ class RecordatoriosWhatsAppModalTest extends TestCase
             ->assertSee('quedan 20 de 20 esta hora y 100 de 100 hoy');
     }
 
+    public function test_envio_directo_deshabilitado_oculta_todo_aunque_el_gateway_este_configurado(): void
+    {
+        $turno = $this->crearTurno('2024-06-20');
+        $this->configurarGateway(['success' => true, 'id' => 'MSG1']);
+        config(['services.whatsapp.habilitado' => false]);
+
+        Livewire::test(ListRecordatorios::class)
+            ->set('activeTab', 'sin_informar')
+            ->assertDontSee('WhatsApp directo:')
+            ->assertDontSee('Esta hora:')
+            ->mountTableAction('informar_senia', $turno)
+            ->assertSee('Enviar por WhatsApp')
+            ->assertDontSee('Enviar directo');
+
+        Http::assertNothingSent();
+    }
+
     public function test_indicador_muestra_desconectado(): void
     {
         $this->configurarGateway(['success' => true], 200, connected: false);
